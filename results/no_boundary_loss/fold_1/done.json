@@ -1,0 +1,18 @@
+{
+  "fold": 1,
+  "best_val_dice_img": 0.9011249050384084,
+  "best_epoch": 129,
+  "epochs_run": 169,
+  "stop_reason": "early_stopping (no improvement for 40 epochs)",
+  "rollbacks": 0,
+  "seed": 43,
+  "params": 2968455,
+  "n_train": 2154,
+  "n_val": 540,
+  "no_artifact": false,
+  "synthetic_hair": 0.5,
+  "arch": "hars",
+  "no_boundary": true,
+  "no_deep_sup": false,
+  "finished": "2026-11-29 03:59:28"
+}

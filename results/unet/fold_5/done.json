@@ -1,0 +1,15 @@
+{
+  "fold": 5,
+  "best_val_dice_img": 0.8970568510891621,
+  "best_epoch": 163,
+  "epochs_run": 200,
+  "stop_reason": "max_epochs",
+  "rollbacks": 0,
+  "seed": 47,
+  "params": 31037633,
+  "n_train": 2155,
+  "n_val": 539,
+  "synthetic_hair": 0.0,
+  "arch": "unet",
+  "finished": "2026-11-26 06:09:14"
+}

@@ -27,8 +27,15 @@ plain PyTorch, so no `mamba_ssm`, Triton or custom CUDA kernels are needed.
 2.97 M parameters, 4.91 GMAC (256×256). Checkpoints were selected on the held-out fold of the official
 training + validation images only; the test set was not used for training or checkpoint selection.
 
-Ablation (ensemble Dice): HaRS-Mamba 0.8980 · without synthetic hair 0.8951 · without AGSS 0.8919.
+Ablation (ensemble Dice): HaRS-Mamba 0.8980 · without synthetic hair 0.8951 · without AGSS 0.8919 ·
+without boundary loss 0.8907 · without deep supervision 0.8935.
 Full tables: [`results/ablation_tables.md`](results/ablation_tables.md).
+
+Baselines re-trained under the same protocol (same folds, seeds, optimiser, schedule, early stopping and
+checkpoint selection; ensemble Dice on the official test set): U-Net 0.8858 · EGE-UNet 0.8896 ·
+UltraLight VM-UNet 0.8871. External validation on PH2 (200 images, no fine-tuning): HaRS-Mamba ensemble
+0.9241 Dice. Full tables, paired tests, subsets and inference times:
+[`results/paper_tables.md`](results/paper_tables.md).
 
 ## Repository layout
 
@@ -51,6 +58,11 @@ compare_variants.py   ablation tables (Tables 5–6) and the hair-heavy subset
 run_experiments.py    runs everything above in order
 selftest.py           CPU checks: SSD == recurrence, Δ = 0 skips a token, routes, model, loss
 model_summary.py      parameters and MACs
+baselines.py          U-Net, EGE-UNet and UltraLight VM-UNet for re-training under the same protocol
+third_party/          official EGE-UNet / UltraLight VM-UNet code and a pure-PyTorch mamba_ssm stand-in
+border_hair.py        border-band and crossing-hair scores of the test images (subsets of Section 4.4)
+paper_tables.py       re-trained baselines, PH2 (Table 7) and inference times (Table 8)
+speed_bench.py        inference time on an idle GPU
 results/              fold assignments and all per-image results reported in the paper
 weights/              trained HaRS-Mamba checkpoints, one per fold (see weights/README.md)
 figures/              figures of the paper (Fig. 1–6) and supplementary figures
@@ -77,11 +89,25 @@ python selftest.py
 3. Train and evaluate (the fold assignments in `results/folds/folds.json` are used as released;
    `python make_folds.py` regenerates them):
    ```bash
-   python run_experiments.py                 # HaRS-Mamba and both ablations
+   python run_experiments.py                 # HaRS-Mamba, all ablations and the re-trained baselines
    # or step by step
    python train_fold.py --fold 1             # repeat for folds 1–5
    python evaluate_folds.py --name hars_mamba
    python paper_stats.py --name hars_mamba
+   ```
+   Ablations and baselines use the same scripts:
+   ```bash
+   python train_fold.py --fold 1 --name no_boundary_loss --no-boundary
+   python train_fold.py --fold 1 --name no_deep_supervision --no-deep-sup
+   python train_fold.py --fold 1 --name egeunet --arch egeunet          # unet, egeunet, ultralight
+   ```
+   UltraLight VM-UNet additionally needs `einops`; see [`third_party/README.md`](third_party/README.md).
+4. External validation on PH2 (obtain PH2 from its authors; it is not redistributed here):
+   ```bash
+   python prepare_data.py --root data/PH2 --dataset ph2 --size 256 --cache data/cache
+   python evaluate_folds.py --name hars_mamba --dataset ph2 --raw data/PH2
+   python border_hair.py --dataset ph2
+   python paper_tables.py
    ```
    Data and output folders can be changed with the environment variables `HARS_DATA` (default `./data`)
    and `HARS_RUNS` (default `./runs`).
@@ -118,7 +144,7 @@ To reproduce Table 2 (single models, ensemble, TTA) without training, copy the c
 | `figures/fig3_dice_distribution.png` | Fig. 3 — per-image test Dice |
 | `figures/fig4_dice_by_lesion_size.png` | Fig. 4 — ensemble Dice by lesion size |
 | `figures/fig5_worst_cases.png` | Fig. 5 — the eight test images with the lowest ensemble Dice |
-| `figures/fig6_hair_maps.png` | Fig. 6 — hair probability maps |
+| `figures/fig6_hair_maps.png` | Fig. 6 — hair probability maps (with a 0–1 colour bar) |
 | `figures/figS1_test_dice_per_fold.png` | test Dice of each fold model and the ensemble |
 | `figures/figS2_best_cases.png`, `figS3_median_cases.png` | best and median test cases |
 
@@ -131,10 +157,17 @@ To reproduce Table 2 (single models, ensemble, TTA) without training, copy the c
 * `folds/` — fold assignments (`folds.json`), per-fold statistics and the near-duplicate groups;
 * `hars_mamba/` — per-fold training logs, test metrics and per-image test results, ensemble results
   (256 px, flip TTA, original resolution) and summary statistics;
-* `no_synthetic_hair/`, `no_agss/` — the ablation variants;
-* `hair_heavy_scores.csv` — the model-independent hair score of each test image.
+* `no_synthetic_hair/`, `no_agss/`, `no_boundary_loss/`, `no_deep_supervision/` — the ablation variants;
+* `unet/`, `egeunet/`, `ultralight_vmunet/` — the baselines re-trained under the same protocol
+  (training logs, test metrics and per-image ensemble results);
+* `*/fold_k/ph2_eval.json`, `*/ensemble_ph2/`, `*/summary/ph2_results.csv` — external validation on PH2
+  (metrics only; PH2 images, masks and predictions are not redistributed);
+* `hair_heavy_scores.csv`, `border_hair_scores.csv`, `border_hair_scores_ph2.csv` — model-independent hair
+  scores used for the hair-heavy, border-band and crossing-hair subsets;
+* `speed/` — three inference-time sessions.
 
-`python compare_variants.py --root results` rebuilds the ablation tables from these files.
+`python compare_variants.py --root results` rebuilds the ablation tables (Tables 5 and 6) and
+`python paper_tables.py --root results` the baseline, PH2 and speed tables from these files.
 
 ## Citation
 

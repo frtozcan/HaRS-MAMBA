@@ -1,6 +1,6 @@
 """Ablation tables (Tables 5 and 6 of the paper) from the evaluated runs.
 
-    python compare_variants.py                       # reads $HARS_RUNS/{hars_mamba,no_synthetic_hair,no_agss}
+    python compare_variants.py                       # reads $HARS_RUNS/<variant> for the variants below
     python compare_variants.py --root results        # reads the released per-image results in this repository
 
 Hair-heavy subset (model-independent): black top-hat of the luminance (max over 7 and 15 px closings) on the
@@ -23,10 +23,16 @@ from config import N_FOLDS, REPO, RUNS, SIZE
 
 VARIANTS = [("hars_mamba", "HaRS-Mamba", "✓", "✓"),
             ("no_synthetic_hair", "w/o synthetic hair", "✓", "—"),
-            ("no_agss", "w/o AGSS", "—", "—")]
-COMPARISONS = [("hars_mamba", "no_agss", "AGSS with synthetic hair"),
-               ("no_synthetic_hair", "no_agss", "AGSS alone"),
-               ("hars_mamba", "no_synthetic_hair", "synthetic hair")]
+            ("no_agss", "w/o AGSS", "—", "—"),
+            ("no_boundary_loss", "w/o boundary loss", "✓", "✓"),
+            ("no_deep_supervision", "w/o deep supervision", "✓", "✓")]
+# (a, b, what isolates, Holm group): the three AGSS/synthetic-hair comparisons are adjusted together,
+# the two auxiliary-loss comparisons (added later) form their own family.
+COMPARISONS = [("hars_mamba", "no_agss", "AGSS with synthetic hair", 0),
+               ("no_synthetic_hair", "no_agss", "AGSS alone", 0),
+               ("hars_mamba", "no_synthetic_hair", "synthetic hair", 0),
+               ("hars_mamba", "no_boundary_loss", "boundary loss", 1),
+               ("hars_mamba", "no_deep_supervision", "deep supervision", 1)]
 SCORES = REPO / "results" / "hair_heavy_scores.csv"
 
 
@@ -88,6 +94,9 @@ def main():
 
     ens, rows = {}, []
     for name, label, agss, syn in VARIANTS:
+        if not (root / name / "ensemble" / "test_per_image.csv").exists():
+            print(f"{name}: not found, skipped")
+            continue
         ev = [json.loads((root / name / f"fold_{k}" / "test_eval.json").read_text()) for k in range(1, N_FOLDS + 1)]
         dn = [json.loads((root / name / f"fold_{k}" / "done.json").read_text()) for k in range(1, N_FOLDS + 1)]
         E = per_image(root / name / "ensemble" / "test_per_image.csv")
@@ -101,28 +110,36 @@ def main():
                      f"{dice.mean():.4f}", f"{dice[area > 0.6].mean():.4f}",
                      f"{np.mean([float(E[i]['dice']) for i in hair]):.4f}", str(int((dice < 0.5).sum()))])
 
-    comps, p_all, p_hair = [], [], []
-    for a_, b_, what in COMPARISONS:
+    comps, p_all, p_hair, groups = [], [], [], []
+    for a_, b_, what, grp in COMPARISONS:
+        if a_ not in ens or b_ not in ens:
+            continue
+        groups.append(grp)
         A, fa = ens[a_]; B, fb = ens[b_]; ids = sorted(A)
         x = np.array([A[i] for i in ids]); y = np.array([B[i] for i in ids]); dlt = x - y
         xh = np.array([A[i] for i in hair]); yh = np.array([B[i] for i in hair])
         p_all.append(wilcoxon(x, y).pvalue); p_hair.append(wilcoxon(xh, yh).pvalue)
         comps.append([f"{a_} vs {b_}", what, f"{dlt.mean():+.4f} / {np.median(dlt):+.4f}",
                       f"{(dlt > 0).sum()} / {(dlt < 0).sum()}", f"{(fa > fb).sum()} / {N_FOLDS}", (xh - yh).mean()])
-    pa, ph = holm(p_all), holm(p_hair)
+    groups = np.array(groups)
+    pa, ph = np.empty(len(p_all)), np.empty(len(p_all))
+    for g in set(groups.tolist()):
+        sel = groups == g
+        pa[sel], ph[sel] = holm(np.array(p_all)[sel]), holm(np.array(p_hair)[sel])
 
     md = ["## Table 5. Ablation (official ISIC 2018 test set, 5 folds)", "",
           "| Configuration | AGSS | Synthetic hair | Val Dice | Test Dice (fold mean ± SD) | Test IoU (fold mean ± SD) "
           "| Ensemble Dice | Ensemble Dice, lesions > 60% | Ensemble Dice, hair-heavy 20% | Images with Dice < 0.5 |",
           "|" + "---|" * 10]
     md += ["| " + " | ".join(r) + " |" for r in rows]
-    md += ["", "## Table 6. Paired comparisons of the ensembles (Wilcoxon signed-rank, Holm-adjusted over 3 tests)", "",
+    md += ["", "## Table 6. Paired comparisons of the ensembles (Wilcoxon signed-rank; Holm-adjusted within the first "
+           "three and within the last two comparisons)", "",
            "| Comparison | Isolates | Δ Dice, mean / median | Images better / worse | Folds better | p | Δ Dice, hair-heavy (p) |",
            "|" + "---|" * 7]
     for c, pa_, ph_ in zip(comps, pa, ph):
         md.append(f"| {c[0]} | {c[1]} | {c[2]} | {c[3]} | {c[4]} | {pa_:.2g} | {c[5]:+.4f} ({ph_:.2g}) |")
     text = "\n".join(md) + "\n"
-    (root / "ablation_tables.md").write_text(text, encoding="utf-8")
+    (root / "ablation_tables.md").write_text(text, encoding="utf-8", newline="\n")
     print(text)
 
 

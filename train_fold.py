@@ -3,6 +3,9 @@
     python train_fold.py --fold 1                                   # HaRS-Mamba
     python train_fold.py --fold 1 --name no_synthetic_hair --synthetic-hair 0
     python train_fold.py --fold 1 --name no_agss --no-artifact      # no hair prior, gate or synthetic hair
+    python train_fold.py --fold 1 --name no_boundary_loss --no-boundary
+    python train_fold.py --fold 1 --name no_deep_supervision --no-deep-sup
+    python train_fold.py --fold 1 --name egeunet --arch egeunet       # re-trained baselines: unet, egeunet, ultralight
 
 * early stopping on the fold's validation Dice (image-wise): patience 40, never before epoch 60;
 * NaN/Inf guard: non-finite batches are skipped; non-finite weights roll back to the last healthy
@@ -44,6 +47,10 @@ def get_args():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--synthetic-hair", type=float, default=0.5)
     ap.add_argument("--no-artifact", action="store_true", help="ablation: no hair prior, no step-size gate, no synthetic hair")
+    ap.add_argument("--no-boundary", action="store_true", help="ablation: no boundary loss (the head stays, unsupervised)")
+    ap.add_argument("--no-deep-sup", action="store_true", help="ablation: no deep-supervision losses (the heads stay)")
+    ap.add_argument("--arch", default="hars", choices=["hars", "unet", "egeunet", "ultralight"],
+                    help="hars (default) or a baseline from baselines.py, trained under the same protocol")
     ap.add_argument("--seed", type=int, default=None, help="default 42 + fold")
     ap.add_argument("--max-steps", type=int, default=0, help="smoke test: stop each epoch after N steps")
     ap.add_argument("--limit", type=int, default=0, help="smoke test: use N train / N val images")
@@ -99,7 +106,8 @@ def main():
     tr_ids, va_ids = fd["train"], fd["val"]
     if a.limit:
         tr_ids, va_ids = tr_ids[: a.limit], va_ids[: a.limit]
-    syn = 0.0 if a.no_artifact else a.synthetic_hair
+    baseline = a.arch != "hars"
+    syn = 0.0 if (a.no_artifact or baseline) else a.synthetic_hair      # baselines: no synthetic hair
     train_ds = make_trainval_dataset(tr_ids, src, train=True, synthetic_hair=syn)
     val_ds = make_trainval_dataset(va_ids, src, train=False)
 
@@ -114,7 +122,11 @@ def main():
     val_dl = torch.utils.data.DataLoader(val_ds, batch_size=a.batch_size, shuffle=False,
                                          num_workers=a.workers, pin_memory=pin)
 
-    model = build_model(a.model, use_artifact=not a.no_artifact).to(device)
+    if baseline:
+        from baselines import build_baseline
+        model = build_baseline(a.arch).to(device)
+    else:
+        model = build_model(a.model, use_artifact=not a.no_artifact).to(device)
     n_params = count_parameters(model)
     decay, no_decay = [], []
     for n, p in model.named_parameters():
@@ -131,7 +143,13 @@ def main():
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_at)
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
-    crit = HaRSLoss(w_hair=0.0 if a.no_artifact else 0.1)
+    if baseline:
+        from baselines import SegLoss
+        crit = SegLoss()
+    else:
+        crit = HaRSLoss(aux_weights=() if a.no_deep_sup else (0.1, 0.2, 0.3, 0.4),
+                        w_boundary=0.0 if a.no_boundary else 0.5,
+                        w_hair=0.0 if a.no_artifact else 0.1)
 
     start, best, best_ep, step, rollbacks = 0, -1.0, -1, 0, 0
     if (out / "last.pt").exists():
@@ -146,7 +164,8 @@ def main():
         event(f"resumed fold {a.fold} at epoch {start + 1} (best {best:.4f} @ {best_ep + 1}, amp={amp})")
 
     event(f"fold {a.fold}: train {len(train_ds)}  val {len(val_ds)}  params {n_params / 1e6:.3f}M  "
-          f"seed {seed}  amp {amp}  device {device}  no_artifact {a.no_artifact}  synthetic_hair {syn}")
+          f"seed {seed}  amp {amp}  device {device}  arch {a.arch}  no_artifact {a.no_artifact}  "
+          f"synthetic_hair {syn}  no_boundary {a.no_boundary}  no_deep_sup {a.no_deep_sup}")
     new_log = not (out / "log.csv").exists()
     logf = open(out / "log.csv", "a", newline="")
     wr = csv.writer(logf)
@@ -228,7 +247,8 @@ def main():
     logf.close()
     done = {"fold": a.fold, "best_val_dice_img": best, "best_epoch": best_ep + 1, "epochs_run": epoch,
             "stop_reason": stop_reason, "rollbacks": rollbacks, "seed": seed, "params": n_params,
-            "n_train": len(train_ds), "n_val": len(val_ds), "no_artifact": a.no_artifact, "synthetic_hair": syn, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
+            "n_train": len(train_ds), "n_val": len(val_ds), "no_artifact": a.no_artifact, "synthetic_hair": syn,
+            "arch": a.arch, "no_boundary": a.no_boundary, "no_deep_sup": a.no_deep_sup, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
     if stop_reason != "too_many_rollbacks":
         (out / "done.json").write_text(json.dumps(done, indent=2))
     event(f"fold {a.fold} finished: {done}")

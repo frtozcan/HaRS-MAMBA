@@ -1,0 +1,18 @@
+{
+  "dice_img": 0.9202313187935011,
+  "iou_img": 0.8584434085740348,
+  "sensitivity_img": 0.9794036002216379,
+  "specificity_img": 0.9288375856181094,
+  "accuracy_img": 0.950640640258789,
+  "dice_global": 0.926484225760196,
+  "iou_global": 0.8630373656281609,
+  "sensitivity_global": 0.9643840898553193,
+  "specificity_global": 0.9440981716133856,
+  "accuracy_global": 0.950640640258789,
+  "n_images": 200,
+  "thresholded_jaccard": 0.8277485084117382,
+  "n_dice_lt_0.5": 0,
+  "fold": 5,
+  "best_epoch": 111,
+  "val_dice_img": 0.9069850656430156
+}
