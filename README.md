@@ -1,13 +1,24 @@
 # HaRS-Mamba
 
-**HaRS-Mamba: A Hair-aware Robust Scanning State Space Model for Dermoscopic Skin Lesion Segmentation**
+**HaRS-Mamba: Hair-Aware Robust Scanning Mamba for Dermoscopic Skin Lesion Segmentation**
 
-Fırat ÖZCAN — Department of Mechatronics Engineering, Faculty of Technology, Kırklareli University, Kırklareli, Turkey
+**Manuscript authors**
 
-HaRS-Mamba is a hybrid CNN–Mamba U-Net for dermoscopic lesion segmentation. Its core component, the
-**artifact-gated selective scan (AGSS)**, estimates a per-pixel hair probability with a morphological prior
-and a small CNN (trained only on synthetic hair) and uses it to shrink the step size Δ of every state space
-layer, so that the scan steps over occluded tokens instead of writing them into the recurrent state:
+Serkan SUGEÇTİ<sup>1</sup> and Fırat ÖZCAN<sup>2,*</sup>
+
+<sup>1</sup> Department of Veterinary Medicine, Çaycuma Food and Agriculture Vocational School, Zonguldak Bülent Ecevit University, 67900 Zonguldak, Turkey
+
+<sup>2</sup> Department of Mechatronics Engineering, Faculty of Technology, Kırklareli University, Kayalı Campus, 39100 Kırklareli, Turkey
+
+<sup>*</sup> **Corresponding author** — Fırat ÖZCAN  
+**Software development** — Fırat ÖZCAN
+
+## Overview
+
+HaRS-Mamba is a hybrid CNN–Mamba U-Net for dermoscopic skin lesion segmentation.
+A morphological prior and a small CNN estimate the probability of hair at each pixel.
+The **artifact-gated selective scan (AGSS)** uses this map to reduce the step size Δ at suspected occlusions,
+limiting their influence on the recurrent state. The effective step size is given by
 
 ```
 Δ'_{t,h} = max( Δ_{t,h} · (1 − σ(β_h) · a_t), 1e-4 )
@@ -24,11 +35,13 @@ plain PyTorch, so no `mamba_ssm`, Triton or custom CUDA kernels are needed.
 | 5-model ensemble | 0.8980 (95% CI 0.8904–0.9051) | 0.8303 |
 | 5-model ensemble + flip TTA | 0.8988 | 0.8313 |
 
-2.97 M parameters, 4.91 GMAC (256×256). Checkpoints were selected on the held-out fold of the official
+Each model has 2.97 M parameters and requires 4.91 GMAC per 256×256 image. Checkpoints were selected on the held-out fold of the official
 training + validation images only; the test set was not used for training or checkpoint selection.
 
 Ablation (ensemble Dice): HaRS-Mamba 0.8980 · without synthetic hair 0.8951 · without AGSS 0.8919 ·
 without boundary loss 0.8907 · without deep supervision 0.8935.
+The variant without AGSS also omits the hair prior and synthetic hair augmentation.
+With synthetic hair disabled in both variants, the prior and gate together improved mean Dice by 0.0032.
 Full tables: [`results/ablation_tables.md`](results/ablation_tables.md).
 
 Baselines re-trained under the same protocol (same folds, seeds, optimiser, schedule, early stopping and
@@ -60,7 +73,7 @@ selftest.py           CPU checks: SSD == recurrence, Δ = 0 skips a token, route
 model_summary.py      parameters and MACs
 baselines.py          U-Net, EGE-UNet and UltraLight VM-UNet for re-training under the same protocol
 third_party/          official EGE-UNet / UltraLight VM-UNet code and a pure-PyTorch mamba_ssm stand-in
-border_hair.py        border-band and crossing-hair scores of the test images (subsets of Section 4.4)
+border_hair.py        border-band and crossing-hair scores of the test images (subsets defined in Section 3.9)
 paper_tables.py       re-trained baselines, PH2 (Table 7) and inference times (Table 8)
 speed_bench.py        inference time on an idle GPU
 results/              fold assignments and all per-image results reported in the paper
@@ -132,7 +145,7 @@ model.eval()
 logits = model(x)["seg"]          # x: (B, 3, 256, 256), ImageNet-normalised RGB
 ```
 
-To reproduce Table 2 (single models, ensemble, TTA) without training, copy the checkpoints to
+To reproduce the test results in Tables 1 and 2 (single models, ensemble, TTA) without training, copy the checkpoints to
 `$HARS_RUNS/hars_mamba/fold_k/best.pt` and run `python evaluate_folds.py --name hars_mamba`.
 
 ## Figures
@@ -171,4 +184,4 @@ To reproduce Table 2 (single models, ensemble, TTA) without training, copy the c
 
 ## Citation
 
-The paper is under review. Citation details will be added after publication.
+Sugeçti, S. and Özcan, F. *HaRS-Mamba: Hair-Aware Robust Scanning Mamba for Dermoscopic Skin Lesion Segmentation*. Manuscript.
